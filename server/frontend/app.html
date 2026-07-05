@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TurniDSP — Piattaforma</title>
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/dashboard.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/scheduler.css">
+<link rel="stylesheet" href="css/utilities.css">
+<link rel="stylesheet" href="css/employees.css">
+<link rel="stylesheet" href="css/responsive.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ── Global UI chrome ── -->
+<div id="toast-container" role="status" aria-live="polite" aria-atomic="false"></div>
+<div id="autosaveIndicator"><span id="autosaveIcon">⏳</span><span id="autosaveText">Salvataggio…</span></div>
+<div id="undoBar">
+  <button class="undo-btn" id="undoBtn" onclick="spaDoUndo()" title="Ctrl+Z" disabled>↩ Annulla</button>
+  <button class="undo-btn" id="redoBtn" onclick="spaDoRedo()" title="Ctrl+Shift+Z" disabled>↪ Ripeti</button>
+</div>
+<div id="kbdHint"></div>
+
+<!-- Context menu (scheduler cells) -->
+<div id="ctxMenu">
+  <div class="ctx-item" onclick="boardCtxAction('edit')">✏️ Modifica</div>
+  <div class="ctx-item" onclick="boardCtxAction('copy')">📋 Copia</div>
+  <div id="ctx-paste" class="ctx-item" onclick="boardCtxAction('paste')" style="display:none">📌 Incolla</div>
+  <div class="ctx-item" onclick="boardCtxAction('duplicate')">⊕ Duplica settimana</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item danger" onclick="boardCtxAction('delete')">🗑 Svuota</div>
+</div>
+
+<!-- ════════════════════════════════════════════
+     APP SHELL — one layout for everything
+     ════════════════════════════════════════════ -->
+<div class="app-shell">
+
+  <!-- ── Sidebar (app-nav) ── -->
+  <nav class="app-nav" id="appNav" role="navigation" aria-label="Navigazione principale">
+    <div class="nav-brand">
+      <div class="nav-brand-icon">🚚</div>
+      <div>
+        <div class="nav-brand-name">TurniDSP</div>
+        <div class="nav-brand-sub">Global One S.p.A.</div>
+      </div>
+    </div>
+
+    <div class="nav-user">
+      <div class="nav-user-avatar" id="navAvatar">—</div>
+      <div>
+        <div class="nav-user-name" id="navUname">—</div>
+        <div class="nav-user-role" id="navRole">—</div>
+      </div>
+    </div>
+
+    <div class="nav-section-label">Piattaforma</div>
+    <button class="nav-item active" data-section="scheduler" onclick="navigate('scheduler')" aria-current="page">
+      <span class="nav-item-icon">🗓</span>Workspace
+    </button>
+    <button class="nav-item" data-section="employees" onclick="navigate('employees')" aria-current="false">
+      <span class="nav-item-icon">👥</span>People
+    </button>
+    <button class="nav-item" data-section="reports" onclick="navigate('reports')" aria-current="false">
+      <span class="nav-item-icon">📈</span>Analytics
+    </button>
+
+    <div class="nav-section-label adminonly">Admin</div>
+    <button class="nav-item adminonly" data-section="settings" onclick="navigate('settings')" aria-current="false">
+      <span class="nav-item-icon">⚙</span>Settings
+    </button>
+
+    <!-- Scheduler sub-nav (visible only when scheduler is active) -->
+    <div id="sched-subnav" style="display:none">
+      <div class="nav-section-label">Workspace</div>
+      <button class="nav-item" data-v="overview" onclick="scrollToOverview()"><span class="nav-item-icon">📊</span>Riepilogo</button>
+      <button class="nav-item" data-v="plan"  onclick="schedSetView('plan')" ><span class="nav-item-icon">📅</span>Pianificazione</button>
+      <button class="nav-item" data-v="cov"   onclick="schedSetView('cov')" ><span class="nav-item-icon">📊</span>Copertura</button>
+      <button class="nav-item" data-v="das"   onclick="schedSetView('das')" ><span class="nav-item-icon">👤</span>Anagrafica DAS</button>
+      <button class="nav-item" data-v="contr" onclick="schedSetView('contr')"><span class="nav-item-icon">📋</span>Contratti</button>
+      <button class="nav-item" data-v="leg"   onclick="schedSetView('leg')" ><span class="nav-item-icon">📖</span>Legenda</button>
+      <button class="nav-item adminonly" data-v="an"  onclick="schedSetView('an')"  ><span class="nav-item-icon">📉</span>Analisi</button>
+      <button class="nav-item adminonly" data-v="cfg" onclick="schedSetView('cfg')" ><span class="nav-item-icon">🔧</span>Config</button>
+      <button class="nav-item adminonly" data-v="log" onclick="schedSetView('log')" ><span class="nav-item-icon">📝</span>Registro</button>
+      <button class="nav-item adminonly" data-v="data" onclick="schedSetView('data')"><span class="nav-item-icon">🗄</span>Dati &amp; Sync</button>
+    </div>
+
+    <div class="nav-footer">
+      <div class="nav-sync-chip" id="navSync">🔵 Connesso</div>
+      <div style="padding:4px 8px 2px">
+        <span class="save-pill" id="saveState"></span>
+      </div>
+      <button class="nav-logout" onclick="doLogout()"><span>↪</span>Esci</button>
+    </div>
+  </nav>
+
+  <!-- ── Content area ── -->
+  <div class="app-content">
+
+    <!-- ── Shared top header ── -->
+    <header class="app-header" role="banner">
+      <div>
+        <span class="app-header-title" id="pageTitle">Dashboard</span>
+        <span class="app-header-sub"   id="pageSubtitle"></span>
+      </div>
+      <div class="app-header-spacer"></div>
+
+      <!-- Global search -->
+      <div class="header-search">
+        <input class="header-search-input" id="globalSearch"
+               placeholder="Cerca dipendente, ID…" autocomplete="off"
+               oninput="debouncedGlobalSearch(this.value)"
+               onblur="setTimeout(()=>{document.getElementById('searchDropdown').style.display='none'},200)">
+        <div id="searchDropdown" class="header-search-dropdown"></div>
+      </div>
+
+      <!-- Notification bell -->
+      <div class="notif-wrap">
+        <button class="notif-btn" onclick="toggleNotifPanel()" title="Notifiche">
+          🔔<span class="notif-badge" id="notifBadge">0</span>
+        </button>
+        <div class="notif-panel" id="notifPanel">
+          <div class="notif-panel-head">
+            <span>Notifiche</span>
+            <button class="header-btn sm" onclick="markAllRead()" style="font-size:.7rem">Segna lette</button>
+          </div>
+          <div id="notifList"></div>
+        </div>
+      </div>
+
+      <!-- Workspace header controls — always visible, one workspace, no toggling -->
+      <div id="workspaceHeader" style="display:flex;align-items:center;gap:8px">
+        <span class="role-badge"><span class="role-dot"></span><span id="roleTxt">Team</span></span>
+        <button class="branch-chip teamonly" id="filChip" onclick="openFilialePick()">
+          📍 <span id="filChipTxt">—</span> ▾
+        </button>
+        <select id="branchSel" class="sel" style="font-size:.78rem">
+          <option value="">Tutte le filiali</option>
+        </select>
+        <button class="nav-arrow" onclick="shiftMonth(-1)">‹</button>
+        <span class="period-label" id="monthLabel">—</span>
+        <button class="nav-arrow" onclick="shiftMonth(1)">›</button>
+        <button class="header-btn primary" onclick="refreshAll()">↻ Aggiorna</button>
+      </div>
+
+      <!-- Login button (scheduler legacy) -->
+      <button class="header-btn" id="headerLoginBtn" onclick="toggleLogin()" style="display:none">Accedi</button>
+    </header>
+
+    <!-- ════════════════════════════════════
+         MAIN BODY — all sections live here
+         ════════════════════════════════════ -->
+    <div class="app-body">
+
+      <!-- ══ WORKSPACE ══════════════════════
+           Single scrollable column: overview strip on top (KPIs, charts,
+           forecast, absences, alerts), then the scheduler board below.
+           page-scroll makes the whole section scroll as one document. -->
+      <div class="spa-section active page-scroll" id="sec-scheduler">
+
+        <!-- ── Workspace overview strip: KPIs · Alerts · Activity ──
+             Collapsible. Lives above the toolbar so it's always the
+             first thing a manager sees when opening the workspace,
+             but never competes with the board for space. ──────── -->
+        <div id="workspaceOverview" class="page-pad" style="padding-bottom:0">
+          <div class="page-head" style="margin-bottom:14px">
+            <div>
+              <div class="page-title" id="greetTitle">Workspace</div>
+              <div class="page-sub"   id="greetSub"></div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="date" id="kpiDate" class="inp" style="width:136px;font-size:.78rem;padding:6px 9px">
+              <span id="dspDateLabel" class="text-sm text-muted"></span>
+              <button class="header-btn sm" id="overviewToggle" onclick="toggleOverview()" title="Comprimi/espandi riepilogo">▾ Riepilogo</button>
+            </div>
+          </div>
+
+          <div id="overviewBody">
+            <!-- KPI row -->
+            <div class="kpi-grid" id="kpiGrid">
+              <div class="kpi-card pri skel" style="height:120px"></div>
+              <div class="kpi-card ok  skel fade-in-1" style="height:120px"></div>
+              <div class="kpi-card bad skel fade-in-2" style="height:120px"></div>
+              <div class="kpi-card warn skel fade-in-3" style="height:120px"></div>
+            </div>
+
+            <!-- Alert Center: forecast delta / expiring contracts / attendance / recent activity -->
+            <div class="overview-alert-row">
+              <div class="card card-pad">
+                <div class="section-head">
+                  <span class="section-title">🎯 Forecast vs Pianificato</span>
+                  <span class="badge badge-muted" id="fcBadge">—</span>
+                </div>
+                <div id="fcContent"><div class="skel" style="height:80px;border-radius:8px"></div></div>
+              </div>
+              <div class="card card-pad">
+                <div class="section-head"><span class="section-title">📋 Contratti in scadenza</span></div>
+                <div id="expiryContent"><div class="skel" style="height:80px;border-radius:8px"></div></div>
+              </div>
+              <div class="card card-pad">
+                <div class="section-head"><span class="section-title">👁 Presenza oggi</span></div>
+                <div id="attContent"><div class="skel" style="height:80px;border-radius:8px"></div></div>
+              </div>
+              <div class="card card-pad">
+                <div class="section-head"><span class="section-title">⚡ Attività recente</span></div>
+                <div id="activityList" class="feed-list"><div class="skel" style="height:80px;border-radius:8px"></div></div>
+              </div>
+            </div>
+
+            <!-- Trend charts — render via the existing renderCharts(), reusing _kpiData -->
+            <div class="charts-grid" style="margin-bottom:20px">
+              <div class="chart-card" style="grid-column:span 2">
+                <div class="chart-title">Presenze ultimi 30 giorni</div>
+                <div style="height:200px"><canvas id="chartAtt"></canvas></div>
+              </div>
+              <div class="chart-card">
+                <div class="chart-title">Forecast vs Pianificato (30 gg)</div>
+                <div style="height:200px"><canvas id="chartFc"></canvas></div>
+              </div>
+              <div class="chart-card">
+                <div class="chart-title">Tipi di assenza (90 gg)</div>
+                <div style="height:200px"><canvas id="chartAbs"></canvas></div>
+              </div>
+              <div class="chart-card">
+                <div class="chart-title">Crescita dipendenti (12 mesi)</div>
+                <div style="height:200px"><canvas id="chartGrow"></canvas></div>
+              </div>
+            </div>
+
+            <!-- DSP operations table — clicking a row jumps straight into the board, filtered -->
+            <div class="card card-pad mb-4">
+              <div class="section-head">
+                <span class="section-title">🚚 Operatività per filiale</span>
+                <span class="text-xs text-muted">Click su una riga per filtrare il planner</span>
+              </div>
+              <div style="overflow-x:auto">
+                <table class="tbl" id="dspTbl">
+                  <thead><tr><th>Filiale</th><th>Driver totali</th><th>In turno</th><th>Copertura</th></tr></thead>
+                  <tbody><tr><td colspan="4"><div class="skel" style="height:22px;border-radius:6px"></div></td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Expiry / alert list — clicking a row focuses that employee in the board -->
+            <div class="card card-pad mb-4">
+              <div class="section-head"><span class="section-title">⏰ Scadenze prossime (60 gg)</span></div>
+              <div style="overflow-x:auto">
+                <table class="tbl" id="alertsTbl">
+                  <thead><tr><th>Dipendente</th><th>Tipo</th><th>Scadenza</th><th>Giorni</th><th>Stato</th></tr></thead>
+                  <tbody><tr><td colspan="5"><div class="skel" style="height:22px;border-radius:6px"></div></td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div><!-- /workspaceOverview -->
+
+        <!-- Scheduler toolbar -->
+        <div class="sch-toolbar" id="planToolbar">
+          <button class="today-btn" onclick="goToToday()">Oggi</button>
+          <button class="nav-arrow" onclick="shiftWeek(-1)">‹</button>
+          <button class="nav-arrow" onclick="shiftWeek(1)">›</button>
+          <span id="weekNav"></span>
+          <div class="t-divider"></div>
+          <div class="view-seg" id="planModeSeg">
+            <button class="on" data-pm="week"  onclick="setPlanMode('week')">Settimana</button>
+            <button data-pm="month" onclick="setPlanMode('month')">Mese</button>
+          </div>
+          <div class="t-divider"></div>
+          <div class="t-search"><input type="search" id="q" placeholder="Cerca DAS…" oninput="renderGrid()" autocomplete="off"></div>
+          <select class="t-sel" id="fFiliale" onchange="renderGrid()"></select>
+          <select class="t-sel" id="fService" onchange="renderGrid()"></select>
+          <select class="t-sel" id="fStato" onchange="renderGrid()">
+            <option value="">Tutti gli stati</option>
+            <option value="turno">In turno</option>
+            <option value="riposo">Riposo (OFF)</option>
+            <option value="assente">Assenti</option>
+            <option value="dispo">Disponibili</option>
+          </select>
+          <div class="app-header-spacer"></div>
+          <button class="header-btn adminonly" onclick="openAuto()">⚙ Genera</button>
+          <button class="header-btn adminonly" onclick="openImport()">⬆ Importa</button>
+          <button class="header-btn primary adminonly" onclick="openAddDriver()">+ DAS</button>
+        </div>
+
+        <!-- Scheduler view container -->
+        <div id="schedulerBoard" style="height:calc(100vh - var(--header-h) - var(--toolbar-h));min-height:500px;display:flex;flex-direction:column;flex-shrink:0">
+          <!-- Planning board -->
+          <div class="sch-view on" id="v-plan">
+            <div class="adminonly" id="autoBanner" style="display:none;background:var(--warn-bg);border-bottom:1px solid var(--warn);padding:8px 16px;font-size:.8rem"></div>
+            <div id="violBanner" style="display:none;background:var(--bad-bg);border-bottom:1px solid var(--bad);padding:8px 16px;font-size:.8rem"></div>
+            <div class="board-outer" id="boardOuter">
+              <div id="boardInner">
+                <div class="board-empty"><div class="ei">🗓️</div><p>Caricamento turni…</p></div>
+              </div>
+            </div>
+            <!-- Bottom KPI bar -->
+            <div class="sch-bottom-bar">
+              <div class="bkpi pri"><div class="bkpi-val" id="kpiDrivers">—</div><div class="bkpi-lbl">Driver</div></div>
+              <div class="bkpi ok"> <div class="bkpi-val" id="kpiPresent">—</div><div class="bkpi-lbl">In turno</div></div>
+              <div class="bkpi bad"><div class="bkpi-val" id="kpiAbsent">—</div><div class="bkpi-lbl">Assenti</div></div>
+              <div class="bkpi warn"><div class="bkpi-val" id="kpiOff">—</div><div class="bkpi-lbl">OFF</div></div>
+              <div class="bkpi">   <div class="bkpi-val" id="kpiFc">—</div><div class="bkpi-lbl">Forecast</div></div>
+              <div class="bkpi">   <div class="bkpi-val" id="kpiCov">—</div><div class="bkpi-lbl">Copertura</div></div>
+              <div class="bkpi bad"><div class="bkpi-val" id="kpiViol">0</div><div class="bkpi-lbl">Conflitti</div></div>
+              <div class="bkpi" style="margin-left:auto">
+                <div class="bkpi-val" style="font-size:.72rem;font-weight:600;color:var(--text-muted)" id="kpiSyncBar">—</div>
+                <div class="bkpi-lbl">Sync</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Copertura view -->
+          <div class="sch-view" id="v-cov" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Copertura &amp; Delta <small id="covScope"></small></h1>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+              <div class="seg" id="covRangeSeg">
+                <button class="on" data-cr="week" onclick="setCovRange('week')">Settimana</button>
+                <button data-cr="month" onclick="setCovRange('month')">Mese</button>
+              </div>
+              <div class="weeknav" id="covWeekNav"></div>
+              <button class="btn ghost sm" onclick="toggleFcDelta()">Mostra forecast</button>
+            </div>
+            <div style="overflow:auto"><table class="grid" id="covGrid"></table></div>
+          </div>
+
+          <!-- DAS view -->
+          <div class="sch-view" id="v-das" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Anagrafica DAS <small id="dasScope"></small></h1>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+              <div class="t-search" style="max-width:220px"><input type="search" id="qDas" placeholder="Cerca…" oninput="renderDas()" autocomplete="off"></div>
+              <select id="aFiliale" onchange="renderDas()" class="t-sel"></select>
+              <select id="aStato" onchange="renderDas()" class="t-sel">
+                <option value="">Tutti</option><option value="active">Attivi</option>
+                <option value="inactive">Inattivi</option><option value="pending">In attesa</option>
+              </select>
+              <button class="btn ghost sm" onclick="exportDas()">⬇ CSV</button>
+            </div>
+            <div style="overflow:auto"><table id="dasTbl" style="width:100%;border-collapse:collapse;font-size:.78rem"><thead></thead><tbody></tbody></table></div>
+          </div>
+
+          <!-- Contratti view -->
+          <div class="sch-view" id="v-contr" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Contratti &amp; Scadenze</h1>
+            <div style="overflow:auto"><table id="contrTbl" style="width:100%;border-collapse:collapse;font-size:.78rem"><thead></thead><tbody></tbody></table></div>
+          </div>
+
+          <!-- Approvazioni (admin) -->
+          <div class="sch-view adminonly" id="v-appr" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Approvazioni DAS</h1><div id="apprList"></div>
+          </div>
+
+          <!-- Config (admin) -->
+          <div class="sch-view adminonly" id="v-cfg" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Configurazione</h1>
+            <div class="seg" style="margin-bottom:14px">
+              <button class="on" onclick="setCfgTab('filiali')">Filiali</button>
+              <button onclick="setCfgTab('codes')">Codici</button>
+              <button onclick="setCfgTab('services')">Servizi</button>
+              <button onclick="setCfgTab('contracts')">Contratti</button>
+              <button onclick="setCfgTab('users')">Account</button>
+              <button onclick="setCfgTab('counters')">Contatori</button>
+            </div>
+            <div id="cfgBody"></div>
+          </div>
+
+          <!-- Analisi (admin) -->
+          <div class="sch-view adminonly" id="v-an" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Analisi</h1>
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <select id="anFiliale" onchange="renderAnalysis()" class="t-sel"></select>
+              <button class="btn ghost sm" onclick="exportAnalysis()">⬇ CSV</button>
+              <button class="btn ghost sm" onclick="exportOvertime()">⬇ Straordinari</button>
+            </div>
+            <div class="an-kpis" id="anKpis"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px" id="anCharts"></div>
+          </div>
+
+          <!-- Registro (admin) -->
+          <div class="sch-view adminonly" id="v-log" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Registro modifiche</h1>
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <div class="t-search" style="max-width:220px"><input type="search" id="qLog" placeholder="Cerca…" oninput="renderLog()" autocomplete="off"></div>
+              <button class="btn ghost sm" onclick="exportLog()">⬇ CSV</button>
+              <button class="btn warn sm adminonly" onclick="clearLog()">🗑 Svuota</button>
+            </div>
+            <div style="overflow:auto"><table id="logTbl" style="width:100%;border-collapse:collapse;font-size:.78rem"></table></div>
+          </div>
+
+          <!-- Legenda -->
+          <div class="sch-view" id="v-leg" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Legenda codici turno</h1>
+            <div style="overflow:auto"><table id="legTbl" style="width:100%;border-collapse:collapse;font-size:.78rem;margin-bottom:14px"></table></div>
+            <h2 style="font-size:.85rem;font-weight:700;margin-bottom:8px">Inquadramenti contrattuali</h2>
+            <div style="overflow:auto"><table id="ctrTbl" style="width:100%;border-collapse:collapse;font-size:.78rem"></table></div>
+          </div>
+
+          <!-- Dati & Sync (admin) -->
+          <div class="sch-view adminonly" id="v-data" style="overflow:auto;padding:16px">
+            <h1 class="planhead">Dati &amp; Sincronizzazione</h1>
+            <p class="text-sm text-muted" style="margin-bottom:14px">Fonte di verità: PostgreSQL. localStorage è solo cache locale.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+              <button class="btn ghost sm" onclick="exportJson()">⬇ Esporta JSON</button>
+              <label class="btn ghost sm">⬆ Importa JSON<input type="file" accept=".json" onchange="importJson(event)" style="display:none"></label>
+              <button class="btn warn sm adminonly" onclick="resetMonth()">🗑 Azzera mese</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px">
+              <input id="apiUrl" class="inp" placeholder="URL endpoint legacy (opzionale)" style="max-width:340px;font-size:.8rem">
+              <button class="btn ghost sm" onclick="syncPull()">⬇ Pull</button>
+              <button class="btn ghost sm" onclick="syncPush()">⬆ Push</button>
+            </div>
+            <label style="display:flex;align-items:center;gap:7px;font-size:.8rem;cursor:pointer">
+              <input type="checkbox" id="autoGenChk" onchange="toggleAutoGen()">
+              Genera turni automaticamente all'inizio del mese
+            </label>
+            <div id="syncMsg" class="text-sm text-muted mt-2"></div>
+          </div>
+        </div>
+      </div><!-- /sec-scheduler -->
+
+      <!-- ══ PEOPLE ══════════════════════════ -->
+      <div class="spa-section" id="sec-employees" style="flex-direction:row">
+        <!-- People list sidebar -->
+        <aside class="people-sidebar" id="peopleSidebar">
+          <div class="people-sidebar-head">
+            <div class="people-sidebar-search">
+              <span>🔍</span>
+              <input id="empSearch" placeholder="Cerca dipendente…" oninput="filterEmployees(this.value)" autocomplete="off">
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <select id="empBranchFilter" class="sel" style="flex:1;font-size:.8rem;padding:5px 8px" onchange="filterEmployees()">
+                <option value="">Tutte le filiali</option>
+              </select>
+              <select id="empStatusFilter" class="sel" style="flex:1;font-size:.8rem;padding:5px 8px" onchange="filterEmployees()">
+                <option value="">Tutti</option>
+                <option value="active">Attivi</option>
+                <option value="inactive">Inattivi</option>
+              </select>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span id="empCount" class="text-sm text-muted">—</span>
+              <button class="btn btn-primary btn-sm" onclick="openNewEmployee()">+ Nuovo</button>
+            </div>
+          </div>
+          <div class="people-sidebar-body emp-list" id="empList">
+            <div style="padding:20px" class="skel" style="height:40px;border-radius:8px;margin:8px"></div>
+          </div>
+        </aside>
+
+        <!-- Profile panel -->
+        <div class="people-profile-panel" id="profilePanel">
+          <div class="people-no-selection" id="noSelection">
+            <div style="font-size:3rem">👥</div>
+            <h3>Seleziona un dipendente</h3>
+            <p class="text-sm">Clicca sulla lista a sinistra per vedere il profilo completo</p>
+          </div>
+          <div id="profileContent" style="display:none"></div>
+        </div>
+      </div>
+
+      <!-- ══ REPORTS ═════════════════════════ -->
+      <div class="spa-section page-scroll" id="sec-reports" style="padding:22px 24px">
+        <div class="page-head"><div class="page-title">📈 Analytics</div></div>
+        <div class="charts-grid">
+          <div class="chart-card" style="grid-column:span 2">
+            <div class="chart-title">Presenze ultimi 30 giorni</div>
+            <div style="height:220px"><canvas id="rptChartAtt"></canvas></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-title">Forecast vs Pianificato</div>
+            <div style="height:220px"><canvas id="rptChartFc"></canvas></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-title">Tipi assenza (90 gg)</div>
+            <div style="height:220px"><canvas id="rptChartAbs"></canvas></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-title">Crescita dipendenti</div>
+            <div style="height:220px"><canvas id="rptChartGrow"></canvas></div>
+          </div>
+        </div>
+        <div class="card card-pad mt-4">
+          <div class="section-title mb-2">📁 Export</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <a class="btn btn-ghost btn-sm" id="rptExpEmp">⬇ Dipendenti Excel</a>
+            <a class="btn btn-ghost btn-sm" id="rptExpFc">⬇ Forecast Excel</a>
+            <a class="btn btn-ghost btn-sm" id="rptExpSch">⬇ Turni Excel</a>
+            <a class="btn btn-ghost btn-sm" id="rptPdfMonth">🖨 Turni mese PDF</a>
+            <a class="btn btn-ghost btn-sm" id="rptPdfAbs">🖨 Assenze PDF</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ SETTINGS (admin) ═══════════════ -->
+      <div class="spa-section page-scroll adminonly" id="sec-settings" style="padding:22px 24px">
+        <div class="page-head"><div class="page-title">⚙ Impostazioni</div></div>
+        <div class="card card-pad mb-4" style="max-width:700px">
+          <div class="section-title mb-2">👤 Crea account utente</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end">
+            <div><label class="lbl">Username</label><input id="nuUser" class="inp" autocapitalize="off"></div>
+            <div><label class="lbl">Password</label><input id="nuPass" class="inp" type="text"></div>
+            <div><label class="lbl">Nome</label><input id="nuName" class="inp"></div>
+            <div><label class="lbl">Ruolo</label>
+              <select id="nuRole" class="sel" style="width:100%">
+                <option value="team_leader">Team Leader</option>
+                <option value="osm">OSM</option>
+                <option value="hr_manager">HR Manager</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <div><label class="lbl">Filiali</label><select id="nuBranches" class="sel" style="width:100%" multiple size="3"></select></div>
+            <div><button class="btn btn-primary w-full" onclick="createUser()">+ Crea account</button></div>
+          </div>
+          <div id="nuMsg" class="text-sm mt-2"></div>
+        </div>
+        <div class="card card-pad" style="max-width:700px">
+          <div class="section-title mb-2">Lista utenti</div>
+          <div style="overflow-x:auto"><table class="tbl" id="usersTbl"></table></div>
+        </div>
+      </div>
+
+    </div><!-- /app-body -->
+  </div><!-- /app-content -->
+</div><!-- /app-shell -->
+
+<!-- ── Shift editor (right drawer) ── -->
+<div id="slidePanel">
+  <div class="sp-head">
+    <div><h3 id="spTitle">Turno</h3><p id="spSub">—</p></div>
+    <button class="sp-close" onclick="closePanel()" title="ESC">✕</button>
+  </div>
+  <div class="sp-body">
+    <div id="spConflicts"></div>
+    <div class="sp-field">
+      <label>Codice turno</label>
+      <div class="sp-service-grid" id="spServiceGrid"></div>
+    </div>
+    <div class="sp-field">
+      <label>Cerca / inserisci codice</label>
+      <input id="spCodeInput" list="codeList" placeholder="es. SameA, OFF, M…" autocomplete="off">
+    </div>
+    <div class="sp-field">
+      <label>Note</label>
+      <textarea id="spNote" placeholder="Note opzionali…"></textarea>
+    </div>
+    <hr class="divider">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="sp-field"><label>Driver</label><select id="spDriver"></select></div>
+      <div class="sp-field"><label>Giorno</label><input id="spDay" type="number" min="1" max="31"></div>
+    </div>
+    <div class="sp-field">
+      <label>Info driver</label>
+      <div id="spDriverInfo" class="text-sm text-muted" style="padding:4px 0"></div>
+    </div>
+  </div>
+  <div class="sp-footer">
+    <button class="sp-btn ok"    onclick="boardSpSave()">✓ Salva</button>
+    <button class="sp-btn ghost" onclick="boardSpDuplicate()">⊕ Duplica</button>
+    <button class="sp-btn del"   onclick="boardSpDelete()">🗑 Svuota</button>
+  </div>
+</div>
+<div id="spBackdrop" onclick="closePanel()" style="position:fixed;inset:0;z-index:299;display:none"></div>
+
+<!-- ── Scheduler overlays ── -->
+<div class="overlay" id="picker" role="dialog" aria-modal="true">
+  <div class="obox" style="max-width:520px">
+    <button class="obox-close" onclick="closeAll()">✕</button>
+    <h2 id="pkTitle">Seleziona turno</h2>
+    <p class="text-sm text-muted" id="pkSub" style="margin:-6px 0 12px"></p>
+    <div id="pkBody"></div>
+  </div>
+</div>
+<div class="overlay" id="loginBox" role="dialog" aria-modal="true">
+  <div class="obox">
+    <button class="obox-close" onclick="closeAll()">✕</button>
+    <h2>Accesso team</h2>
+    <div style="display:grid;gap:10px;margin-top:12px">
+      <div><label class="lbl">Username (opzionale)</label><input id="luUser" class="inp" placeholder="Lascia vuoto per Admin"></div>
+      <div><label class="lbl">PIN</label><input id="luPin" class="inp" type="password" maxlength="12" onkeydown="if(event.key==='Enter')doLogin()"></div>
+      <button class="btn" onclick="doLogin()">Accedi</button>
+      <div id="luMsg" class="text-sm" style="color:var(--bad)"></div>
+      <hr class="divider">
+      <div class="adminonly">
+        <label class="lbl">Nuovo PIN admin</label>
+        <div style="display:flex;gap:7px"><input id="pinNew" class="inp flex-1" type="text" placeholder="Nuovo PIN"><button class="btn ghost sm" onclick="changePin()">Salva</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="autoPick" role="dialog" aria-modal="true">
+  <div class="obox">
+    <button class="obox-close" onclick="closeAll()">✕</button>
+    <h2>Genera turni automatici</h2>
+    <div style="display:grid;gap:10px;margin-top:12px">
+      <div><label class="lbl">Filiale</label><select id="autoFil" class="sel w-full"></select></div>
+      <label style="display:flex;align-items:center;gap:7px;font-size:.82rem;cursor:pointer"><input type="checkbox" id="autoOverwrite"> Sovrascrivi celle già compilate</label>
+      <button class="btn" onclick="runAutoGen()">▶ Genera</button>
+      <div id="autoMsg" class="text-sm text-muted"></div>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="importDasPick" role="dialog" aria-modal="true">
+  <div class="obox">
+    <button class="obox-close" onclick="closeAll()">✕</button>
+    <h2>Importa DAS</h2>
+    <div style="display:grid;gap:10px;margin-top:12px">
+      <div>
+        <label class="lbl">Incolla lista (uno per riga: Cognome Nome Filiale Contratto Servizio)</label>
+        <textarea id="ewArea" class="inp" rows="8" placeholder="Rossi Mario DLO1 21 NEXT&#10;Bianchi Laura DLO7 PTV 18h SAME A"></textarea>
+      </div>
+      <button class="btn" onclick="importEw()">Importa</button>
+      <div id="ewMsg" class="text-sm text-muted"></div>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="drvEdit" role="dialog" aria-modal="true">
+  <div class="obox">
+    <button class="obox-close" onclick="closeAll()">✕</button>
+    <h2 id="drvEditTitle">Modifica DAS</h2>
+    <div style="display:grid;gap:10px;margin-top:12px" id="drvEditBody"></div>
+  </div>
+</div>
+<div class="overlay" id="filPick" role="dialog" aria-modal="true">
+  <div class="obox" style="max-width:280px;text-align:center">
+    <button class="obox-close" onclick="closeAll()">✕</button>
+    <h2>Seleziona filiale</h2>
+    <div id="filPickList" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px"></div>
+  </div>
+</div>
+
+<!-- ═══ Moduli JS — ordine di caricamento = ordine di dipendenza.
+     Script classici (non ES module): scope globale condiviso, così gli
+     onclick= inline e l'hoisting per-file continuano a funzionare.
+     Unica dipendenza parse-time: il bridge auth (js/auth.js) chiama
+     loadMonth/applyRole del motore scheduler → scheduler.js e i
+     componenti condivisi DEVONO precederlo. ═══ -->
+<script src="js/api.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/state.js"></script>
+<script src="components/toast.js"></script>
+<script src="components/loader.js"></script>
+<script src="components/modal.js"></script>
+<script src="modules/scheduler/scheduler.js"></script>
+<script src="js/router.js"></script>
+<script src="modules/scheduler/board.js"></script>
+<script src="js/auth.js"></script>
+<script src="modules/dashboard/dashboard.js"></script>
+<script src="modules/forecast/forecast.js"></script>
+<script src="components/sidebar.js"></script>
+<script src="components/header.js"></script>
+<script src="js/notifications.js"></script>
+<script src="components/searchbar.js"></script>
+<script src="modules/reports/reports.js"></script>
+<script src="modules/employees/employees.js"></script>
+<script src="modules/settings/settings.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
